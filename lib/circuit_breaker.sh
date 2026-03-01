@@ -13,11 +13,19 @@ init_circuit_breaker() {
   "state": "CLOSED",
   "consecutive_no_progress": 0,
   "consecutive_same_error": 0,
+  "last_error_hash": "",
   "last_progress_iteration": 0,
   "total_opens": 0,
   "reason": ""
 }
 CBJSON
+  else
+    # Validate existing state file
+    if ! jq -e . "$file" >/dev/null 2>&1; then
+      echo "⚠️  Corrupted circuit breaker state, resetting" >&2
+      mv -f "$file" "${file}.corrupt.$(date +%s)" 2>/dev/null || true
+      init_circuit_breaker "$file"
+    fi
   fi
 }
 
@@ -34,14 +42,16 @@ record_loop_result() {
   local iteration="$2"
   local files_changed="$3"
   local has_errors="$4"
+  local error_hash="${5:-}"
 
   local data
   data=$(cat "$file")
-  local state no_prog same_err total_opens
+  local state no_prog same_err total_opens last_hash
   state=$(echo "$data" | jq -r '.state')
   no_prog=$(echo "$data" | jq -r '.consecutive_no_progress')
   same_err=$(echo "$data" | jq -r '.consecutive_same_error')
   total_opens=$(echo "$data" | jq -r '.total_opens')
+  last_hash=$(echo "$data" | jq -r '.last_error_hash // ""')
 
   # Progress detection
   if [[ "$files_changed" -gt 0 ]]; then
@@ -50,11 +60,20 @@ record_loop_result() {
     no_prog=$((no_prog + 1))
   fi
 
-  # Error tracking
+  # Error tracking with hash comparison (smarter "same error" detection)
   if [[ "$has_errors" == "true" ]]; then
-    same_err=$((same_err + 1))
+    if [[ -n "$error_hash" && "$error_hash" == "$last_hash" ]]; then
+      same_err=$((same_err + 1))
+    elif [[ -z "$error_hash" ]]; then
+      # No hash provided, fall back to simple counting
+      same_err=$((same_err + 1))
+    else
+      # Different error — reset counter
+      same_err=1
+    fi
   else
     same_err=0
+    error_hash=""
   fi
 
   # State transitions
@@ -99,18 +118,33 @@ record_loop_result() {
     last_prog=$(echo "$data" | jq -r '.last_progress_iteration')
   fi
 
-  cat > "$file" << CBJSON
-{
-  "state": "$new_state",
-  "consecutive_no_progress": $no_prog,
-  "consecutive_same_error": $same_err,
-  "last_progress_iteration": $last_prog,
-  "total_opens": $total_opens,
-  "reason": "$reason",
-  "last_iteration": $iteration,
-  "updated_at": "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
-}
-CBJSON
+  # Atomic write
+  local json
+  json=$(jq -n \
+    --arg state "$new_state" \
+    --argjson no_prog "$no_prog" \
+    --argjson same_err "$same_err" \
+    --arg error_hash "${error_hash:-}" \
+    --argjson last_prog "$last_prog" \
+    --argjson total_opens "$total_opens" \
+    --arg reason "$reason" \
+    --argjson iteration "$iteration" \
+    --arg updated "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+    '{
+      state: $state,
+      consecutive_no_progress: $no_prog,
+      consecutive_same_error: $same_err,
+      last_error_hash: $error_hash,
+      last_progress_iteration: $last_prog,
+      total_opens: $total_opens,
+      reason: $reason,
+      last_iteration: $iteration,
+      updated_at: $updated
+    }')
+
+  local tmp
+  tmp=$(mktemp "${file}.tmp.XXXX")
+  printf '%s' "$json" > "$tmp" && mv -f "$tmp" "$file"
 
   # Log transitions
   if [[ "$new_state" != "$state" ]]; then

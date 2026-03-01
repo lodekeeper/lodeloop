@@ -17,21 +17,35 @@ build_prompt() {
 
   local progress=""
   if [[ -f "$progress_file" ]]; then
-    progress=$(cat "$progress_file")
+    progress=$(tail -100 "$progress_file")
   fi
 
-  # Load context files
+  # Load context files (with size cap and deny list)
   local context=""
   local context_files
   context_files=$(jq -r '.context_files[]? // empty' "$task_file" 2>/dev/null)
   if [[ -n "$context_files" ]]; then
     while IFS= read -r cf; do
       local resolved="${cf/#\~/$HOME}"
-      # Try relative to workdir first, then absolute
+      local full_path=""
       if [[ -f "$workdir/$resolved" ]]; then
-        context+="### $cf"$'\n'"$(cat "$workdir/$resolved")"$'\n\n'
+        full_path="$workdir/$resolved"
       elif [[ -f "$resolved" ]]; then
-        context+="### $cf"$'\n'"$(cat "$resolved")"$'\n\n'
+        full_path="$resolved"
+      fi
+      if [[ -n "$full_path" ]]; then
+        # Skip sensitive files
+        case "$(basename "$full_path")" in
+          .env|.env.*|id_rsa*|*.pem|*.key|*.p12) continue ;;
+        esac
+        # Cap at 20KB per file
+        local size
+        size=$(wc -c < "$full_path" 2>/dev/null || echo "0")
+        if [[ "$size" -le 20000 ]]; then
+          context+="### $cf"$'\n'"$(cat "$full_path")"$'\n\n'
+        else
+          context+="### $cf (skipped: ${size} bytes, >20KB)"$'\n\n'
+        fi
       fi
     done <<< "$context_files"
   fi
@@ -40,22 +54,21 @@ build_prompt() {
   local verify_cmds
   verify_cmds=$(jq -r '.verify.commands | join(" && ")' "$task_file" 2>/dev/null || echo "echo 'no verification defined'")
 
-  # Build failure section
+  # Build failure section (capped)
   local failure_section=""
   if [[ -n "$failure_context" ]]; then
-    failure_section=$(cat << FAIL
-
+    # Already capped to 200 lines by caller, but also cap chars
+    local capped
+    capped=$(echo "$failure_context" | head -100 | cut -c1-10000)
+    failure_section="
 ## Previous Iteration Failed
 
-The previous iteration's verification failed. Here's the output:
+Fix these issues before moving on to new work:
 
 \`\`\`
-$failure_context
+$capped
 \`\`\`
-
-Fix these issues in this iteration before moving on to new work.
-FAIL
-)
+"
   fi
 
   # Output the prompt
@@ -84,14 +97,17 @@ $failure_section
 3. Run verification: \`$verify_cmds\`
 4. If verification passes, commit with: \`feat($project): <story-id> — <title>\`
 5. If verification fails, fix the issues and try again.
-6. Write what you learned to a \`## Codebase Patterns\` section in progress if applicable.
+6. After completing a story, output exactly: \`LODELOOP_DONE: <story-id>\`
 
 ## Rules
 
 - Work on ONE story per iteration. Complete it fully before stopping.
-- Do NOT modify the task.json file — the loop runner handles story completion tracking.
+- Do NOT modify task.json — the loop runner tracks completion.
 - Always run verification before committing.
 - Follow existing code patterns and conventions.
-- If you encounter an error you cannot fix, leave a clear note in your commit message.
+- Prefer targeted fixes over large refactors.
+- Do NOT modify files in .lodeloop/ directory.
+- If stuck, reduce scope and fix the failing test first.
+- After completing work, always output: LODELOOP_DONE: <story-id>
 PROMPT
 }
