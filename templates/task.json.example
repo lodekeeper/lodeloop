@@ -1,0 +1,62 @@
+{
+  "project": "myapp",
+  "feature": "Add user authentication",
+  "branch": "feat/auth",
+  "workdir": "~/myapp",
+  "agent": "codex",
+  "verify": {
+    "commands": [
+      "npm run typecheck",
+      "npm run lint",
+      "npm test"
+    ],
+    "timeout": 300
+  },
+  "context_files": [
+    "AGENTS.md",
+    "CODING_CONTEXT.md"
+  ],
+  "stories": [
+    {
+      "id": "S1",
+      "title": "Add user model and migration",
+      "description": "Create User model with email, password hash, and timestamps",
+      "acceptance": [
+        "User model exists with email, passwordHash, createdAt, updatedAt fields",
+        "Migration creates users table",
+        "Typecheck passes"
+      ],
+      "priority": 1,
+      "passes": false,
+      "notes": ""
+    },
+    {
+      "id": "S2",
+      "title": "Add auth middleware",
+      "description": "JWT-based authentication middleware for protected routes",
+      "acceptance": [
+        "Middleware validates JWT from Authorization header",
+        "Returns 401 for invalid/missing tokens",
+        "Attaches user to request context",
+        "Unit tests pass"
+      ],
+      "priority": 2,
+      "passes": false,
+      "notes": ""
+    },
+    {
+      "id": "S3",
+      "title": "Add login and register endpoints",
+      "description": "POST /auth/register and POST /auth/login endpoints",
+      "acceptance": [
+        "Register creates user and returns JWT",
+        "Login validates credentials and returns JWT",
+        "Passwords are hashed with bcrypt",
+        "Unit tests pass"
+      ],
+      "priority": 3,
+      "passes": false,
+      "notes": ""
+    }
+  ]
+}
