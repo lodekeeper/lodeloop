@@ -244,9 +244,9 @@ run_agent() {
   case "$AGENT" in
     codex)
       if [[ "$VERBOSE" == true ]]; then
-        timeout --kill-after=10 "$ITER_TIMEOUT" bash -c "${nvm_setup}"'codex exec --full-auto "$1"' _ "$prompt" 2>&1 | tee "$output_file" || exit_code=$?
+        timeout --kill-after=10 "$ITER_TIMEOUT" bash -c "${nvm_setup}"'codex exec --dangerously-bypass-approvals-and-sandbox "$1"' _ "$prompt" 2>&1 | tee "$output_file" || exit_code=$?
       else
-        timeout --kill-after=10 "$ITER_TIMEOUT" bash -c "${nvm_setup}"'codex exec --full-auto "$1"' _ "$prompt" > "$output_file" 2>&1 || exit_code=$?
+        timeout --kill-after=10 "$ITER_TIMEOUT" bash -c "${nvm_setup}"'codex exec --dangerously-bypass-approvals-and-sandbox "$1"' _ "$prompt" > "$output_file" 2>&1 || exit_code=$?
       fi
       ;;
     claude)

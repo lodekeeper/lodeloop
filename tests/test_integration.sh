@@ -23,7 +23,7 @@ cat > "$TMPDIR/bin/codex" << 'MOCK'
 #!/bin/bash
 # Mock codex — reads prompt, creates a file, commits
 shift  # skip "exec"
-shift  # skip "--full-auto"
+shift  # skip "--dangerously-bypass-approvals-and-sandbox"
 echo "Mock codex running..."
 echo "world" > file2.txt
 git add -A

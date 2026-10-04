@@ -274,7 +274,7 @@ Environment:
 ### Codex CLI
 ```bash
 source ~/.nvm/nvm.sh && nvm use 24 2>/dev/null
-codex exec --full-auto "$PROMPT"
+codex exec --dangerously-bypass-approvals-and-sandbox "$PROMPT"
 ```
 
 ### Claude CLI
